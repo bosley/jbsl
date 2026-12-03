@@ -28,3 +28,18 @@ I merged the `nabla` and `solace` binaries into a singular `jbsl` under `run` an
 Make a bot do object diagrams of the VM, compiler, and runtime. We need mermaid docs representing what is already made 6 (almost 7) years ago and im not making them myself.
 
 under `docs/diagrams` each of the `internal` packages should have a single diagram file named after them that fully details the sequences in sequence diagrams, and the object models of objects inside them. 
+
+## Completed
+
+Bots did the work. I checked it over and it looked good enough for who its for.
+
+While it was doing this i was fixing hte build for cppu test. all tests running and passing as they
+were when we migrated the code to jbsl so thats great
+
+# Stage 3
+
+Begin upgrading parts of the vm execution for greater insight at runtime. The goal is to work with and hand-program some asm for a bit to remember the specific pain points i was having debugging compiled binaries when i waas attempting to make the high level langauge that compiled TO solace bytecode. 
+
+I figure once a good bin viewer/player with a fancy tui or something is made and it makes it easy to trace runs and show the asm next to binary with like a highlighted line and vm register displayed on the output so as it plays through the program we can manually step and see each state change, then and only then will i attempt a hll again. 
+
+perhapts ftxui and a `jbsl dbg <target>` command that compiles and runs to a tui that shows registers, stacks, and allows us to poke/prod/rewrite the bin/? 
