@@ -19,9 +19,6 @@ set(JBSL_PUBLIC_HEADERS
     ${CMAKE_SOURCE_DIR}/pkg/util/util.hpp
     ${CMAKE_SOURCE_DIR}/internal/assembler/assembler.hpp
     ${CMAKE_SOURCE_DIR}/internal/bytegen/bytegen.hpp
-    ${CMAKE_SOURCE_DIR}/internal/projectfs/projectfs.hpp
-    ${CMAKE_SOURCE_DIR}/internal/projectfs/projecttype.hpp
-    ${CMAKE_SOURCE_DIR}/internal/projectfs/projectstructure.hpp
     ${CMAKE_SOURCE_DIR}/internal/vsys/VSysInstructions.hpp
     ${CMAKE_SOURCE_DIR}/internal/vsys/VSysExecutionContext.hpp
     ${CMAKE_SOURCE_DIR}/internal/vsys/VSysExecutionReturns.hpp
@@ -62,5 +59,4 @@ add_subdirectory(internal/assembler)
 if(COMPILE_TESTS)
     add_subdirectory(internal/vsys/tests)
 endif()
-add_subdirectory(internal/projectfs)
 add_subdirectory(cmd/jbsl)
