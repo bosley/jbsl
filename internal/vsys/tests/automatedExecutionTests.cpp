@@ -407,7 +407,7 @@ TEST_GROUP(NablaAutomatedExecutionTests)
 
     void teardown()
     {
-        MemoryLeakWarningPlugin::turnOnNewDeleteOverloads();
+        MemoryLeakWarningPlugin::turnOnDefaultNotThreadSafeNewDeleteOverloads();
     }
 };
 

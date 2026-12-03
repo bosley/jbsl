@@ -1,6 +1,6 @@
-#include "CppUTest/TestHarness.h"
-
 #include "VSysMemory.hpp"
+
+#include "CppUTest/TestHarness.h"
 
 TEST_GROUP(MemoryTests)
 {   
