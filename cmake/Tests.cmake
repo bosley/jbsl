@@ -1,0 +1,11 @@
+function(jbsl_add_cpputest target)
+    cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
+    add_executable(${target} ${ARG_SOURCES})
+    target_include_directories(${target} PRIVATE ${CPPUTEST_INCLUDE_DIRS})
+    if(CPPUTEST_LIBRARY_DIRS)
+        target_link_directories(${target} PRIVATE ${CPPUTEST_LIBRARY_DIRS})
+    endif()
+    target_link_libraries(${target} PRIVATE ${ARG_LIBS} ${CPPUTEST_LDFLAGS})
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND $<TARGET_FILE:${target}>)
+endfunction()

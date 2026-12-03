@@ -1,0 +1,21 @@
+jbsl_add_cpputest(nablaBytegenTests
+    SOURCES
+        arithmaticTests.cpp
+        bitwiseTests.cpp
+        branchTests.cpp
+        constantTests.cpp
+        callTests.cpp
+        pcallTests.cpp
+        exitTests.cpp
+        jumpTests.cpp
+        movTests.cpp
+        nopTests.cpp
+        pushpopTests.cpp
+        returnTests.cpp
+        sizeTests.cpp
+        stbldbTests.cpp
+        yieldTests.cpp
+        main.cpp
+    LIBS
+        bytegen
+)
