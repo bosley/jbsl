@@ -1,2 +1,4 @@
 nabla-project/
 build/
+*.out
+*.bin
