@@ -149,6 +149,8 @@ Factory groups:
 
 `ArithmaticSetup` is also the operand layout for bitwise instructions. Integer and double arithmetic share that layout. Double instructions are not a place to encode an in-line numeric constant.
 
+`createFunctionStart`'s `numInstructions` parameter is the header name. The assembler passes `currentFunction.instructions.size()`, the byte length of the buffered instructions. The loader divides that field by 8 to get the instruction count.
+
 ## Call contract
 
 The assembler owns the `Bytegen` instance (`nablaByteGen`). A handler does not talk to the VM. It asks for bytes, then stores them on the open function or on the payload.

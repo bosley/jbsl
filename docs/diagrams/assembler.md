@@ -51,7 +51,7 @@ classDiagram
     ParserState --> Bytegen : nablaByteGen
 ```
 
-`entryPoint` starts as `___UNDEFINED__ENTRY__POINT___` and is set by `.init`. `preProcessedFunctions` maps a function name to the address assigned on the first pass. `preProcessedLabels` maps a function name to that function's label addresses. `call` is the only mnemonic counted as three instructions, because `createCallInstruction` emits three.
+`entryPoint` starts as `___UNDEFINED__ENTRY__POINT___` and is set by `.init`. `preProcessedFunctions` maps a function name to the address assigned on the first pass. `preProcessedLabels` maps a function name to that function's label addresses. `call` is the only mnemonic counted as three instructions, because `createCallInstruction` emits three. The handler passes `getCurrentFunctionCouner()` as `funcFrom`. The return slot is `(currentFunction.instructions.size() / 8) + 3`, the instruction index just after those three hidden instructions.
 
 ## Project load and assemble
 
@@ -109,18 +109,18 @@ sequenceDiagram
 
     Note over Vec: Preprocess pass
     loop each source line
-        Vec->>Vec: cut at semicolon, trim, chunk on whitespace outside quotes
+        Vec->>Vec: cut at semicolon, left-trim, chunk on whitespace outside quotes
         alt function open
             Vec->>Vec: record name to next function address
         else function close
             Vec->>Vec: reset instruction count and advance function address
         else label inside a function
             Vec->>Vec: record label at the current instruction count
-            Note over Vec: label is not copied to rawFile
+            Note over Vec: label is the only line left out of rawFile
         else instruction inside a function
             Vec->>Vec: count call as 3, anything else as 1
-            Vec->>Vec: keep the line in rawFile
         end
+        Note over Vec: every non-label line is kept, including function bounds and directives
     end
 
     Note over Vec: Dispatch pass
@@ -151,7 +151,7 @@ Handler groups in `parserMethods`, in match order:
 | Control | `jmp`, `call`, `pcall`, `ret`, `@jmp`, `@ret`, `yield`, `exit` |
 | Function bounds | `<name:` and `>` |
 
-Directives and function bounds are illegal inside a function body. Every other instruction is illegal outside one. `.init` must appear before the first function, and it may be set once. `<name:` clears `currentFunction.instructions` and sets `isSystemBuildingFunction`. Instruction handlers append to that buffer. `>` asks bytegen for the function-start instruction, appends the buffered bytes and a function-end instruction onto `finalPayload.bytes`, then leaves the function.
+`<name:` and directives are rejected while `isSystemBuildingFunction` is set. `>` is rejected when it is not set. Every other mnemonic is rejected outside a function. `.init` must appear before the first function, and it may be set once. `<name:` clears `currentFunction.instructions` and sets `isSystemBuildingFunction`. Instruction handlers append to that buffer. `>` asks bytegen for the function-start instruction, appends the buffered bytes and a function-end instruction onto `finalPayload.bytes`, then leaves the function.
 
 A duplicate function or a duplicate label in the same function fails the preprocess pass.
 

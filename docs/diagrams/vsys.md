@@ -48,8 +48,8 @@ classDiagram
         vector contextFunctions
         Machine owner
         bool contextCompleted
-        Memory global_memory
-        vector functions
+        Memory& global_memory
+        vector& functions
         uint64_t currentInstructionBlock
         stack callStack
         bool switchingFunction
@@ -63,7 +63,7 @@ classDiagram
 
     class InstructionBlock {
         uint64_t instruction_pointer
-        vector instructions
+        vector* instructions
         Memory function_memory
         stack jumpStack
         bool recursion_flag
@@ -75,7 +75,7 @@ classDiagram
 
     class Memory {
         vector memory
-        uint64_t data_back
+        int64_t data_back
         reset()
         hasData() bool
         getSize() uint64_t
@@ -104,12 +104,12 @@ classDiagram
 
     class IO {
         int state
-        FILE filePointer
+        FILE* filePointer
     }
 
     class Net {
         uint8_t active
-        sockpool socket_pool
+        sockpool* socket_pool
     }
 
     class Host {
@@ -153,7 +153,8 @@ classDiagram
     Machine --> ExecutionContext : executionContexts
     Machine --> ExternalIf : externalDeviceMap
     ExecutionContext --> InstructionBlock : contextFunctions
-    ExecutionContext --> Memory : global_memory and function_memory
+    ExecutionContext --> Memory : global_memory reference
+    InstructionBlock --> Memory : function_memory
     ExecutionContext --> Machine : owner
     IO --|> ExternalIf
     Net --|> ExternalIf
@@ -163,7 +164,7 @@ classDiagram
     LoadableMachine --> LoadResultCodes
 ```
 
-`ExecutionContext` is a friend of `Machine`, so a context can queue another context and look up a device. `Memory` is a template. The global store is `NABLA_VSYS_SETTINGS_GLOBAL_MEMORY_BYTES` (10000). Each function block gets a local store of `NABLA_VSYS_SETTINGS_LOCAL_MEMORY_BYTES` (10000). `data_back` is the next free byte, which is also the pop point.
+`ExecutionContext` is a friend of `Machine`, so a context can queue another context and look up a device. It holds a reference to the machine's global memory and a reference to the loaded function vectors. Each `InstructionBlock` points at one function's `vector<uint64_t>` and owns that block's `function_memory`. `Memory` is a template. The global store is `NABLA_VSYS_SETTINGS_GLOBAL_MEMORY_BYTES` (10000). Each function block gets a local store of `NABLA_VSYS_SETTINGS_LOCAL_MEMORY_BYTES` (10000). `data_back` is an `int64_t`, the next free byte, which is also the pop point.
 
 `addStandardExternalDevices` builds the four devices and attaches them at the ids in [internal/vsys/VSysSettings.hpp](../../internal/vsys/VSysSettings.hpp):
 
@@ -204,23 +205,26 @@ sequenceDiagram
             alt ALL_EXECUTION_COMPLETE
                 Exec->>VM: delete
                 Exec-->>Run: 0
-            else OKAY
-                Exec->>Exec: continue
             else instruction, spawn, or execution error
                 Exec-->>Run: 1
-            end
-            alt gc_cycle seconds have elapsed
-                Exec->>VM: executionContextGarbageCollection
-            end
-            alt isRunning is false
-                Exec->>Exec: leave the loop
+            else OKAY
+                alt isRunning is false
+                    Exec->>Exec: leave the loop after this iteration
+                else still running
+                    Exec->>Exec: keep looping
+                end
+                opt gc_cycle seconds have elapsed
+                    Exec->>VM: executionContextGarbageCollection
+                    Note over VM: an empty survivor list sets running false
+                    Note over Exec: if the loop continues, the next step starts again at entryAddress
+                end
             end
         end
     end
     Run->>Run: delete .__jbsl__run.out when this run compiled first
 ```
 
-`NablaExec` defaults `gc_cycle` to 30 seconds. A second `execFile` on the same object deletes a machine that is no longer running, and refuses one that still is.
+`NablaExec` defaults `gc_cycle` to 30 seconds. `ALL_EXECUTION_COMPLETE` and the error returns leave `execFile` before the `isRunning` check and before garbage collection. On `OKAY`, `isRunning` is checked first. A second `execFile` on the same object deletes a machine that is no longer running, and refuses one that still is.
 
 ## Load file
 
@@ -275,7 +279,7 @@ sequenceDiagram
     end
 ```
 
-Integer width comes from the low two bits of the constant opcode: 1, 2, 4, or 8 bytes, pushed with `push_8`, `push_16`, `push_32`, or `push_64`. A double is 8 bytes. A string is a length byte followed by that many bytes, each pushed with `push_8`. A failed push is `ERROR_FAILED_TO_LOAD_CONSTANTS`. A short function read is `ERROR_FAILED_TO_LOAD_FUCNTION`.
+Integer width comes from the low two bits of the constant opcode: 1, 2, 4, or 8 bytes, pushed with `push_8`, `push_16`, `push_32`, or `push_64`. A double is 8 bytes. A string is a length byte followed by that many bytes, each pushed with `push_8`. A failed numeric push is `ERROR_FAILED_TO_LOAD_CONSTANTS`. `load_string_constant` ignores a failed `push_8`. A short function read is `ERROR_FAILED_TO_LOAD_FUCNTION`.
 
 ## Step and garbage collection
 
@@ -292,7 +296,7 @@ sequenceDiagram
         opt not yet running
             VM->>VM: clear contexts and set running
             VM->>Ctx: newExecutionContext at entryAddress
-            alt address is past functions
+            alt address is greater than functions.size
                 VM-->>Exec: FAILED_TO_SPAWN_EXECUTION_CONTEXT
             end
         end
@@ -303,6 +307,10 @@ sequenceDiagram
                 VM->>Ctx: stepExecution steps
                 alt not OKAY and not ALL_EXECUTION_COMPLETE
                     VM-->>Exec: that error
+                else ALL_EXECUTION_COMPLETE
+                    Note over VM: this finish is not counted until the next step
+                else OKAY
+                    Note over VM: the context stays live
                 end
             end
         end
@@ -310,22 +318,24 @@ sequenceDiagram
             VM->>Ctx: newExecutionContext
         end
         VM->>VM: clear the queue
-        alt every context is complete
+        alt counted completes equal the context vector
             VM->>VM: running false
             VM-->>Exec: ALL_EXECUTION_COMPLETE
-        else some context remains
+        else the count does not cover every context
             VM-->>Exec: OKAY
         end
     end
 ```
 
-`pcall` does not create the new context inside the instruction. It calls `queueNewExecutionContext`, and `step` builds those contexts after every current context has been stepped.
+`pcall` does not create the new context inside the instruction. It calls `queueNewExecutionContext`, and `step` builds those contexts after every current context has been stepped. `newExecutionContext` fails only when `address > functions.size()`.
 
-`executionContextGarbageCollection` copies contexts whose `isContextComplete` is false into a new vector and replaces `executionContexts`. Completed contexts stay in the vector until that call. `NablaExec` is what schedules it.
+A context that returns `ALL_EXECUTION_COMPLETE` during this `step` is not added to the complete count, so the machine returns `OKAY`. The next `step` sees it already complete and, if every context was already complete, sets `running` false and returns `ALL_EXECUTION_COMPLETE`.
+
+`executionContextGarbageCollection` copies contexts whose `isContextComplete` is false into a new vector and replaces `executionContexts`. Completed contexts stay in the vector until that call. If the survivor list is empty, `running` is set false. `NablaExec` runs that call after the `isRunning` check. When the loop is still going, the next `step` treats the stopped machine as a fresh start and spawns a context at `entryAddress`.
 
 ## One context step
 
-`stepExecution` repeats `steps` times. Each pass reads `instruction_pointer` from the current `InstructionBlock`. The high byte of the `uint64_t` instruction is the operation. The opcode is that byte with the low two bits cleared. Those two bits are the operand id (`REG_REG`, `REG_NUM`, `NUM_REG`, `NUM_NUM`).
+`stepExecution` repeats `steps` times. Each pass reads `instruction_pointer` from the current `InstructionBlock`. The high byte of the `uint64_t` instruction is the operation. The opcode is that byte with the low two bits cleared. Those two bits are an id field. Arithmetic and bitwise read it as `REG_REG`, `REG_NUM`, `NUM_REG`, or `NUM_NUM`. Branches ignore it. `mov` uses `REG_REG` and `REG_NUM`. Load and store use number-based and register-based.
 
 ```mermaid
 sequenceDiagram
@@ -347,44 +357,50 @@ sequenceDiagram
             Ctx->>Block: set instruction_pointer
             Note over Ctx: continue skips hardware and finalize
         else at-jmp
-            Ctx->>Block: push the current pointer, then set the destination
+            Ctx->>Block: capture the pointer, write the destination, push the captured value
             Note over Ctx: continue skips hardware and finalize
-        else opcode then hardware
-            alt arith, bitwise, mov, stack, size, nop
-                Ctx->>Block: read or write registers and memory
-            else at-ret
-                Ctx->>Block: pop jumpStack onto instruction_pointer
-            else call sequence
-                Note over Ctx: three opcodes, emitted together by bytegen
-                Ctx->>Ctx: INS_CS_SF pushes the caller function
-                Ctx->>Ctx: INS_CS_SR pushes the return instruction
-                Ctx->>Ctx: INS_CALL switches currentInstructionBlock
-                opt destination is the current function
-                    Ctx->>Block: save pointer, memory, and jump stack, then reset them
-                end
-            else pcall
-                alt destination is the current function
-                    Ctx-->>VM: EXECUTION_ERROR
-                else another function
-                    Ctx->>VM: queueNewExecutionContext
-                end
-            else yield
-                alt call stack empty
-                    Ctx->>Ctx: contextCompleted
-                    Ctx-->>VM: OKAY
-                else caller is on the stack
-                    Ctx->>Ctx: pop return slot and caller, switch block, set switchingFunction
-                end
-            else ret
-                Ctx->>Ctx: attempt_return
-                alt call stack empty
-                    Ctx-->>VM: ALL_EXECUTION_COMPLETE
-                end
+        else taken branch
+            Ctx->>Block: set instruction_pointer
+            Note over Ctx: continue skips hardware and finalize
+        else returns before the device check
+            alt recursive pcall
+                Ctx-->>VM: EXECUTION_ERROR
+            else yield and the call stack is empty
+                Ctx->>Ctx: contextCompleted
+                Ctx-->>VM: OKAY
+            else ret and the call stack is empty
+                Ctx->>Ctx: contextCompleted
+                Ctx-->>VM: ALL_EXECUTION_COMPLETE
             else exit
                 Ctx->>Ctx: contextCompleted
                 Ctx-->>VM: ALL_EXECUTION_COMPLETE
             else unknown opcode
                 Ctx-->>VM: UNKNOWN_INSTRUCTION
+            end
+        else opcode then hardware
+            alt arith, bitwise, mov, stack, size, nop, or an untaken branch
+                Ctx->>Block: read or write registers and memory
+            else at-ret
+                Ctx->>Block: pop jumpStack onto instruction_pointer
+                Note over Block: finalize then increments that pointer
+            else INS_CS_SF
+                Ctx->>Ctx: push the caller function
+            else INS_CS_SR
+                Ctx->>Ctx: push the return instruction
+            else INS_CALL
+                opt destination is the current function
+                    Ctx->>Block: increment the pointer, then save it with memory and the jump stack
+                    Ctx->>Block: set recursion_flag and recursion_counter, then reset pointer, memory, and jump stack
+                end
+                Ctx->>Ctx: switch currentInstructionBlock and set switchingFunction
+            else pcall to another function
+                Ctx->>VM: queueNewExecutionContext
+            else yield with a caller on the stack
+                Ctx->>Ctx: pop the return slot and the caller
+                Ctx->>Block: increment the yielding pointer, switch, write the return slot
+                Ctx->>Ctx: set switchingFunction
+            else ret with a caller
+                Ctx->>Ctx: attempt_return sets switchingFunction
             end
             Ctx->>Ctx: hardware_execution_check
             alt register 10 is zero
@@ -400,8 +416,8 @@ sequenceDiagram
     end
 ```
 
-`finalize_cycle` increments the instruction pointer unless `switchingFunction` is set. Call and yield set that flag so the pointer of the destination block is left alone for this cycle.
+`finalize_cycle` increments the instruction pointer unless `switchingFunction` is set. `INS_CALL`, `yield`, and `attempt_return` set that flag, so the destination pointer is left alone for that cycle. `INS_CS_SF` and `INS_CS_SR` do not. Bytegen emits those three opcodes together, and each one is its own cycle with its own device check and finalize. On a recursive `INS_CALL` the pointer is incremented before it is saved, and `recursion_flag` and `recursion_counter` are updated.
 
-`attempt_return` pops a return slot and a function id. If that function is the current one, the matching recursion history is restored and the pointer, local memory, and jump stack come back with it. Otherwise the current block's local memory and jump stack are cleared, its pointer is reset, and the context resumes at the caller's saved slot.
+`attempt_return` sets `switchingFunction`, then pops a return slot and a function id. If that function is the current one, the matching recursion history is restored and the pointer, local memory, and jump stack come back with it. When `recursion_flag` is false, the current block's local memory and jump stack are cleared, its pointer is reset, and the context resumes at the caller's saved slot. `@ret` does not set the flag, so `finalize_cycle` increments the pointer it just restored.
 
 A new context builds one `InstructionBlock` per loaded function, points each block at that function's instruction vector, zeroes the 16 registers, and starts at `startAddress`.
